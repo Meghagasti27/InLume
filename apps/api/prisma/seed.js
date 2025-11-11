@@ -10,7 +10,6 @@ async function main() {
   for (const item of data) {
     const vendorName = item.vendor?.name || "Unknown Vendor";
 
-    // find or create vendor
     let vendor = await prisma.vendor.findFirst({ where: { name: vendorName } });
     if (!vendor) {
       vendor = await prisma.vendor.create({
@@ -18,7 +17,6 @@ async function main() {
       });
     }
 
-    // create invoice
     await prisma.invoice.create({
       data: {
         number: item.invoice_number || "INV-" + Math.floor(Math.random() * 10000),
