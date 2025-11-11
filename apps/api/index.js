@@ -22,7 +22,22 @@ app.get("/", (req, res) => {
   res.json({ message: "Server is running 🚀" });
 });
 
-// ✅ Stats route
+// // ✅ Stats route
+// app.get("/stats", async (req, res) => {
+//   try {
+//     const totalInvoices = await prisma.invoice.count();
+//     const totalSpend = await prisma.invoice.aggregate({
+//       _sum: { amount: true },
+//     });
+//     res.json({
+//       totalInvoices,
+//       totalSpend: totalSpend._sum.amount || 0,
+//     });
+//   } catch (error) {
+//     console.error(error);
+//     res.status(500).json({ error: "Internal server error" });
+//   }
+// });
 app.get("/stats", async (req, res) => {
   try {
     const totalInvoices = await prisma.invoice.count();
@@ -34,8 +49,8 @@ app.get("/stats", async (req, res) => {
       totalSpend: totalSpend._sum.amount || 0,
     });
   } catch (error) {
-    console.error(error);
-    res.status(500).json({ error: "Internal server error" });
+    console.error("🔥 /stats failed:", error);
+    res.status(500).json({ error: error.message });
   }
 });
 

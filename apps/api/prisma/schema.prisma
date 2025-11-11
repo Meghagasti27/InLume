@@ -1,24 +1,24 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
-generator client {
-  provider = "prisma-client-js"
-}
-
 model Vendor {
-  id         Int      @id @default(autoincrement())
+  id         Int       @id @default(autoincrement())
   name       String
   totalSpend Float?
   invoices   Invoice[]
 }
 
 model Invoice {
-  id        Int      @id @default(autoincrement())
-  number    String
-  amount    Float
-  date      DateTime
-  vendorId  Int
-  vendor    Vendor   @relation(fields: [vendorId], references: [id])
+  id       Int      @id @default(autoincrement())
+  number   String
+  amount   Float
+  date     DateTime
+  vendorId Int
+  vendor   Vendor   @relation(fields: [vendorId], references: [id])
 }
