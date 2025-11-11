@@ -10,7 +10,9 @@ const prisma = new PrismaClient({
   log: ["query", "info", "warn", "error"],
 });
 
-await prisma.$connect().catch(console.error);
+await prisma.$connect().catch((err) => {
+  console.error("❌ Database connection failed:", err);
+});
 
 app.use(cors());
 app.use(express.json());
@@ -33,7 +35,7 @@ app.get("/stats", async (req, res) => {
     });
   } catch (error) {
     console.error(error);
-    res.status(500).json({ error: "Server error" });
+    res.status(500).json({ error: "Internal server error" });
   }
 });
 
