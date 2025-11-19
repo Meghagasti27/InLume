@@ -1,8 +1,15 @@
-# InLume Monorepo
+# InLume 
+A full-stack analytics platform built as a monorepo, featuring a Next.js frontend and an Express + Prisma backend. Designed for clean architecture, modular development, and easy scalability. Includes data ingestion, API endpoints, reusable components, and readiness for Vanna AI integration.
 
 ###  Structure
 - **apps/web** → Next.js frontend (Tailwind + shadcn/ui)
 - **apps/api** → Express backend (Node.js + Prisma + PostgreSQL)
+
+### Database Schema
+-Built with Prisma ORM. Key models:
+  -Invoice
+  -Stats
+  -Additional relational models for ingestion-ready structure.
 
 ### Features
 - Full-stack analytics dashboard (Flowbit assignment)
