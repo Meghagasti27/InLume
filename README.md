@@ -12,7 +12,7 @@ A full-stack analytics platform built as a monorepo, featuring a Next.js fronten
   -Additional relational models for ingestion-ready structure.
 
 ### Features
-- Full-stack analytics dashboard (Flowbit assignment)
+- Full-stack analytics dashboard 
 - REST APIs: `/stats`, `/invoices`
 - PostgreSQL data ingestion from `Analytics_Test_Data.json`
 - Ready for Vanna AI integration
