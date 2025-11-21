@@ -1,185 +1,272 @@
-// import express from "express";
-// import cors from "cors";
-// import dotenv from "dotenv";
-// import { PrismaClient } from "@prisma/client";
+// apps/api/index.js
 
-// dotenv.config();
+/* eslint-disable no-console */
 
-// const app = express();
-// const prisma = new PrismaClient({
-//   log: ["query", "info", "warn", "error"],
-// });
-
-// await prisma.$connect().catch((err) => {
-//   console.error("❌ Database connection failed:", err);
-// });
-
-// app.use(cors());
-// app.use(express.json());
-
-// // ✅ Root route
-// app.get("/", (req, res) => {
-//   res.json({ message: "Server is running 🚀" });
-// });
-
-// // // ✅ Stats route
-// // app.get("/stats", async (req, res) => {
-// //   try {
-// //     const totalInvoices = await prisma.invoice.count();
-// //     const totalSpend = await prisma.invoice.aggregate({
-// //       _sum: { amount: true },
-// //     });
-// //     res.json({
-// //       totalInvoices,
-// //       totalSpend: totalSpend._sum.amount || 0,
-// //     });
-// //   } catch (error) {
-// //     console.error(error);
-// //     res.status(500).json({ error: "Internal server error" });
-// //   }
-// // });
-// app.get("/stats", async (req, res) => {
-//   try {
-//     const totalInvoices = await prisma.invoice.count();
-//     const totalSpend = await prisma.invoice.aggregate({
-//       _sum: { amount: true },
-//     });
-
-//     res.json({
-//       totalInvoices,
-//       totalSpend: totalSpend._sum.amount || 0,
-//     });
-//   } catch (error) {
-//     console.error("🔥 /stats failed:", error);
-//     res.status(500).json({ error: error.message, details: error.stack });
-//   }
-// });
-
-
-// const PORT = process.env.PORT || 8080;
-
-// app.listen(PORT, "0.0.0.0", () => {
-//   console.log(`✅ API running and listening on port ${PORT}`);
-// });
-// ✅ index.js — optimized backend
-
-import express from "express";
-import cors from "cors";
-import compression from "compression";
-import dotenv from "dotenv";
-import fs from "fs";
-import { PrismaClient } from "@prisma/client";
+const express = require("express");
+const cors = require("cors");
+const dotenv = require("dotenv");
+const { PrismaClient } = require("@prisma/client");
 
 dotenv.config();
 
 const app = express();
-const prisma = new PrismaClient({
-  log: ["query", "info", "warn", "error"],
-});
+const prisma = new PrismaClient();
 
-app.use(cors());
+const PORT = process.env.PORT || 4000;
+
+app.use(cors({
+  origin: [
+    "http://localhost:3000",        // local Next dev
+    process.env.FRONTEND_ORIGIN || "" // your Vercel URL in prod
+  ].filter(Boolean),
+  credentials: true,
+}));
 app.use(express.json());
-app.use(compression()); // 🧩 adds gzip compression
 
-const PORT = process.env.PORT || 8080;
-
-// 🧠 simple cache system for /stats (30s)
-let statsCache = null;
-let statsCacheTimestamp = 0;
-const CACHE_TTL = 30 * 1000;
-
-// ✅ test route
-app.get("/", (req, res) => {
-  res.json({ message: "Server is running 🚀" });
+app.get("/health", (_req, res) => {
+  res.json({ status: "ok" });
 });
 
-// ✅ stats route (with caching)
-app.get("/stats", async (req, res) => {
+/**
+ * GET /api/dashboard/kpis
+ * totalSpend, totalInvoices, avgInvoiceValue, documentsUploaded
+ */
+app.get("/api/dashboard/kpis", async (_req, res) => {
   try {
-    const now = Date.now();
-    if (statsCache && now - statsCacheTimestamp < CACHE_TTL) {
-      return res.json({ ...statsCache, cached: true });
-    }
+    const [count, sum] = await Promise.all([
+      prisma.invoice.count(),
+      prisma.invoice.aggregate({
+        _sum: { invoiceTotal: true },
+      }),
+    ]);
 
-    const totalInvoices = await prisma.invoice.count();
-    const totalSpendAgg = await prisma.invoice.aggregate({
-      _sum: { amount: true },
+    const totalSpend = sum._sum.invoiceTotal || 0;
+    const totalInvoices = count;
+    const avgInvoiceValue = totalInvoices > 0 ? totalSpend / totalInvoices : 0;
+
+    res.json({
+      totalSpend,
+      totalInvoices,
+      avgInvoiceValue,
+      documentsUploaded: count,
     });
-
-    const totalSpend = totalSpendAgg._sum.amount || 0;
-    const result = { totalInvoices, totalSpend };
-
-    statsCache = result;
-    statsCacheTimestamp = now;
-
-    res.json({ ...result, cached: false });
-  } catch (error) {
-    console.error("🔥 Error fetching stats:", error);
-    res.status(500).json({ error: "Internal Server Error" });
-  }
-});
-
-// ✅ invoices route
-app.get("/invoices", async (req, res) => {
-  try {
-    const invoices = await prisma.invoice.findMany({
-      include: { vendor: true },
-    });
-    res.json(invoices);
-  } catch (error) {
-    console.error("🔥 Error fetching invoices:", error);
-    res.status(500).json({ error: "Internal Server Error" });
-  }
-});
-
-// ✅ seed route (load dataset)
-app.get("/seed", async (req, res) => {
-  try {
-    const raw = fs.readFileSync("./data/Analytics_Test_Data.json", "utf8");
-    const data = JSON.parse(raw);
-
-    let inserted = 0;
-    for (const item of data) {
-      const vendorName =
-        item?.extractedData?.llmData?.vendor?.value?.vendorName?.value ||
-        "Unknown Vendor";
-      const invoiceId =
-        item?.extractedData?.llmData?.invoice?.value?.invoiceId?.value ||
-        `INV-${Math.floor(Math.random() * 100000)}`;
-      const invoiceDate =
-        item?.extractedData?.llmData?.invoice?.value?.invoiceDate?.value ||
-        new Date().toISOString().split("T")[0];
-      const amount = Math.floor(Math.random() * 5000) + 100;
-
-      // upsert vendor
-      let vendor = await prisma.vendor.findFirst({ where: { name: vendorName } });
-      if (!vendor) {
-        vendor = await prisma.vendor.create({
-          data: { name: vendorName, totalSpend: amount },
-        });
-      }
-
-      // create invoice
-      await prisma.invoice.create({
-        data: {
-          number: invoiceId,
-          amount,
-          date: new Date(invoiceDate),
-          vendorId: vendor.id,
-        },
-      });
-
-      inserted++;
-    }
-
-    res.json({ message: `✅ Imported ${inserted} records successfully!` });
   } catch (err) {
-    console.error("🔥 Error in /seed:", err);
-    res.status(500).json({ error: "Data import failed" });
+    console.error("Error in /kpis", err);
+    res.status(500).json({ error: "Failed to load KPIs" });
   }
 });
 
-// ✅ start server
+/**
+ * GET /api/dashboard/invoice-trends
+ * Monthly totals for line chart (Invoice Volume + Value Trend)
+ */
+app.get("/api/dashboard/invoice-trends", async (_req, res) => {
+  try {
+    const rows = await prisma.$queryRaw`
+      SELECT
+        date_trunc('month', "invoiceDate") AS month,
+        COUNT(*)::int AS invoice_count,
+        COALESCE(SUM("invoiceTotal"), 0) AS total_spend
+      FROM "Invoice"
+      WHERE "invoiceDate" IS NOT NULL
+      GROUP BY 1
+      ORDER BY 1
+    `;
+
+    const data = rows.map((r) => {
+      const d = new Date(r.month);
+      const monthLabel = d.toLocaleString("en", { month: "short" });
+      return {
+        month: monthLabel,
+        invoiceCount: Number(r.invoice_count),
+        totalSpend: Number(r.total_spend),
+      };
+    });
+
+    res.json(data);
+  } catch (err) {
+    console.error("Error in /invoice-trends", err);
+    res.status(500).json({ error: "Failed to load invoice trends" });
+  }
+});
+
+/**
+ * GET /api/dashboard/vendor-spend
+ * Top 10 vendors for "Spend by Vendor (Top 10)" chart + table.
+ */
+app.get("/api/dashboard/vendor-spend", async (_req, res) => {
+  try {
+    const rows = await prisma.$queryRaw`
+      SELECT
+        COALESCE("vendorName", 'Unknown') AS vendor,
+        COUNT(*)::int AS invoice_count,
+        COALESCE(SUM("invoiceTotal"), 0) AS total_spend
+      FROM "Invoice"
+      GROUP BY 1
+      ORDER BY total_spend DESC
+      LIMIT 10
+    `;
+
+    const data = rows.map((r) => ({
+      vendor: r.vendor,
+      invoiceCount: Number(r.invoice_count),
+      spend: Number(r.total_spend),
+    }));
+
+    res.json(data);
+  } catch (err) {
+    console.error("Error in /vendor-spend", err);
+    res.status(500).json({ error: "Failed to load vendor spend" });
+  }
+});
+
+/**
+ * GET /api/dashboard/category-spend
+ * Simple pie data for Spend by Category.
+ */
+app.get("/api/dashboard/category-spend", async (_req, res) => {
+  try {
+    const rows = await prisma.$queryRaw`
+      SELECT
+        COALESCE("category", 'Other') AS category,
+        COALESCE(SUM("invoiceTotal"), 0) AS total_spend
+      FROM "Invoice"
+      GROUP BY 1
+      ORDER BY total_spend DESC
+    `;
+
+    const data = rows.map((r) => ({
+      name: r.category,
+      value: Number(r.total_spend),
+    }));
+
+    res.json(data);
+  } catch (err) {
+    console.error("Error in /category-spend", err);
+    res.status(500).json({ error: "Failed to load category spend" });
+  }
+});
+
+/**
+ * GET /api/dashboard/cashflow
+ * Cash Outflow Forecast buckets:
+ * 0–7 days, 8–30 days, 31–60 days, >60 days from *now*.
+ */
+app.get("/api/dashboard/cashflow", async (_req, res) => {
+  try {
+    const now = new Date();
+
+    const rows = await prisma.$queryRaw`
+      SELECT
+        "dueDate",
+        COALESCE("invoiceTotal", 0) AS total
+      FROM "Invoice"
+      WHERE "dueDate" IS NOT NULL
+    `;
+
+    const buckets = {
+      "0-7 days": 0,
+      "8-30 days": 0,
+      "31-60 days": 0,
+      "60+ days": 0,
+    };
+
+    rows.forEach((r) => {
+      const due = new Date(r.dueDate);
+      const diffDays = Math.round((due - now) / (1000 * 60 * 60 * 24));
+      const amount = Number(r.total);
+
+      if (diffDays <= 7) buckets["0-7 days"] += amount;
+      else if (diffDays <= 30) buckets["8-30 days"] += amount;
+      else if (diffDays <= 60) buckets["31-60 days"] += amount;
+      else buckets["60+ days"] += amount;
+    });
+
+    const data = Object.entries(buckets).map(([range, value]) => ({
+      range,
+      value,
+    }));
+
+    res.json(data);
+  } catch (err) {
+    console.error("Error in /cashflow", err);
+    res.status(500).json({ error: "Failed to load cashflow" });
+  }
+});
+
+/**
+ * GET /api/dashboard/invoices-by-vendor
+ * "Invoices by Vendor" table – top vendors with counts & totals.
+ */
+app.get("/api/dashboard/invoices-by-vendor", async (_req, res) => {
+  try {
+    const rows = await prisma.$queryRaw`
+      SELECT
+        COALESCE("vendorName", 'Unknown') AS vendor,
+        COUNT(*)::int AS invoice_count,
+        COALESCE(SUM("invoiceTotal"), 0) AS net_value
+      FROM "Invoice"
+      GROUP BY 1
+      ORDER BY net_value DESC
+      LIMIT 50
+    `;
+
+    const data = rows.map((r) => ({
+      vendor: r.vendor,
+      invoiceCount: Number(r.invoice_count),
+      netValue: Number(r.net_value),
+    }));
+
+    res.json(data);
+  } catch (err) {
+    console.error("Error in /invoices-by-vendor", err);
+    res.status(500).json({ error: "Failed to load invoices by vendor" });
+  }
+});
+
+/**
+ * GET /api/dashboard/invoices
+ * Raw invoice list for your big table in the UI.
+ * Supports simple search (?q=) and pagination (?page=&pageSize=).
+ */
+app.get("/api/dashboard/invoices", async (req, res) => {
+  try {
+    const page = Number(req.query.page || 1);
+    const pageSize = Math.min(Number(req.query.pageSize || 10), 100);
+    const q = (req.query.q || "").toString().trim();
+
+    const where = q
+      ? {
+          OR: [
+            { invoiceNumber: { contains: q, mode: "insensitive" } },
+            { vendorName: { contains: q, mode: "insensitive" } },
+            { category: { contains: q, mode: "insensitive" } },
+          ],
+        }
+      : {};
+
+    const [total, items] = await Promise.all([
+      prisma.invoice.count({ where }),
+      prisma.invoice.findMany({
+        where,
+        orderBy: { invoiceDate: "desc" },
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+    ]);
+
+    res.json({
+      page,
+      pageSize,
+      total,
+      items,
+    });
+  } catch (err) {
+    console.error("Error in /invoices", err);
+    res.status(500).json({ error: "Failed to load invoices" });
+  }
+});
+
 app.listen(PORT, () => {
-  console.log(`✅ API running and listening on port ${PORT}`);
+  console.log(`API server listening on http://localhost:${PORT}`);
 });
